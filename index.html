@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <!-- ズーム禁止を追加 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>キャラクター捕獲ゲーム</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+            user-select: none;
+            /* touch-action を削除（過度にブラウザのタッチを阻害していた） */
+        }
+
+        .game-container {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            max-width: 95vw;
+            max-height: 60vh;
+            background: linear-gradient(45deg, #4CAF50, #8BC34A);
+            border: 3px solid #2E7D32;
+            border-radius: 15px;
+            margin: 0 auto;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            cursor: none;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 95vw;
+            width: 800px;
+            margin: 0 auto 20px auto;
+            padding: 0 20px;
+        }
+
+        .character {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            background: radial-gradient(circle, #FF6B6B, #FF4757);
+            border-radius: 50%;
+            transition: all 0.1s ease;
+            cursor: pointer;
+            z-index: 10;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            border: 3px solid #fff;
+        }
+
+        .character::before {
+            content: '😊';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 16px;
+        }
+
+        .character.scared::before {
+            content: '😱';
+        }
+
+        .obstacle {
+            position: absolute;
+            background: #5D4037;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        .player-cursor {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            background: radial-gradient(circle, #2196F3, #1565C0);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 15;
+            box-shadow: 0 2px 10px rgba(33, 150, 243, 0.5);
+            transform: translate(-50%, -50%);
+        }
+
+        .player-cursor::before {
+            content: '👆';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 14px;
+        }
+
+        .score, .timer {
+            color: white;
+            font-size: 20px;
+            font-weight: bold;
+            background: rgba(0,0,0,0.3);
+            padding: 10px 15px;
+            border-radius: 20px;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            z-index: 30;
+            display: none;
+        }
+
+        .restart-btn {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 25px;
+            cursor: pointer;
+            margin-top: 20px;
+            transition: background 0.3s;
+        }
+
+        .restart-btn:hover {
+            background: #45a049;
+        }
+
+        .instructions {
+            text-align: center;
+            color: white;
+            margin-bottom: 20px;
+            font-size: 16px;
+        }
+
+        @media (max-width: 600px) {
+            .game-container {
+                width: 100%;
+                height: 400px;
+            }
+
+            .game-info {
+                width: 100%;
+                flex-direction: column;
+                gap: 10px;
+            }
+
+            .instructions {
+                font-size: 14px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="instructions">
+        <h1>キャラクター捕獲ゲーム</h1>
+        <p>赤いキャラクターを捕まえよう！一度だけチャンスがあります！</p>
+    </div>
+
+    <div class="game-info">
+        <div class="timer" id="timer">時間: 0</div>
+    </div>
+
+    <div class="game-container" id="gameContainer">
+        <div class="character" id="character"></div>
+        <div class="player-cursor" id="playerCursor"></div>
+
+        <div class="game-over" id="gameOver">
+            <h2>ゲーム終了！</h2>
+            <p id="finalScore"></p>
+            <button class="restart-btn" onclick="startGame()">もう一度プレイ</button>
+        </div>
+    </div>
+
+    <script>
+        class Game {
+            constructor() {
+                this.gameContainer = document.getElementById('gameContainer');
+                this.character = document.getElementById('character');
+                this.playerCursor = document.getElementById('playerCursor');
+                this.timerElement = document.getElementById('timer');
+                this.gameOverElement = document.getElementById('gameOver');
+                this.finalScoreElement = document.getElementById('finalScore');
+
+                this.startTime = 0;
+                this.gameRunning = false;
+                this.obstacles = [];
+
+                this.containerRect = this.gameContainer.getBoundingClientRect();
+                this.characterSpeed = 9;
+                this.playerPos = { x: 0, y: 0 };
+                this.characterPos = { x: 100, y: 100 };
+
+                this.touching = false;
+                this.lastTouch = { x: 0, y: 0 };
+
+                this.setupEventListeners();
+                this.createObstacles();
+                this.startGame();
+            }
+
+            setupEventListeners() {
+                // マウス操作（従来どおり）
+                this.gameContainer.addEventListener('mousemove', (e) => {
+                    this.updatePlayerPosition(e.clientX, e.clientY);
+                });
+
+                // タッチ開始：ゲーム実行中のみ preventDefault を使う（ゲーム中以外は UI 操作を妨げない）
+                this.gameContainer.addEventListener('touchstart', (e) => {
+                    const touch = e.touches[0];
+                    this.containerRect = this.gameContainer.getBoundingClientRect();
+
+                    if (!this.gameRunning) return; // ゲーム外の UI（リスタート等）を妨げない
+                    e.preventDefault();
+                    this.touching = true;
+                    this.lastTouch.x = touch.clientX;
+                    this.lastTouch.y = touch.clientY;
+                }, { passive: false });
+
+                // タッチ移動：ゲーム実行中かつ touchtracking 中のみ preventDefault
+                this.gameContainer.addEventListener('touchmove', (e) => {
+                    if (!this.gameRunning || !this.touching) return;
+                    e.preventDefault();
+                    const touch = e.touches[0];
+                    const dx = touch.clientX - this.lastTouch.x;
+                    const dy = touch.clientY - this.lastTouch.y;
+                    this.lastTouch.x = touch.clientX;
+                    this.lastTouch.y = touch.clientY;
+
+                    this.playerPos.x += dx;
+                    this.playerPos.y += dy;
+
+                    const containerWidth = this.gameContainer.offsetWidth;
+                    const containerHeight = this.gameContainer.offsetHeight;
+                    this.playerPos.x = Math.max(0, Math.min(containerWidth, this.playerPos.x));
+                    this.playerPos.y = Math.max(0, Math.min(containerHeight, this.playerPos.y));
+
+                    this.playerCursor.style.left = this.playerPos.x + 'px';
+                    this.playerCursor.style.top = this.playerPos.y + 'px';
+                }, { passive: false });
+
+                // タッチ終了：ゲーム実行中のみ preventDefault して捕獲判定（ゲーム外のボタン操作を妨げない）
+                this.gameContainer.addEventListener('touchend', (e) => {
+                    if (!this.gameRunning) return;
+                    e.preventDefault();
+                    this.touching = false;
+                    this.catchCharacter();
+                }, { passive: false });
+
+                this.gameContainer.addEventListener('touchcancel', (e) => {
+                    if (!this.gameRunning) return;
+                    e.preventDefault();
+                    this.touching = false;
+                }, { passive: false });
+
+                // キャラクタークリック/タッチ（キャラ直タップ対応）
+                this.character.addEventListener('click', () => this.catchCharacter());
+                this.character.addEventListener('touchend', (e) => {
+                    // ここはキャラを直接タップした場合に捕獲させたいので preventDefault
+                    e.preventDefault();
+                    this.catchCharacter();
+                }, { passive: false });
+
+                // リサイズ対応
+                window.addEventListener('resize', () => {
+                    this.containerRect = this.gameContainer.getBoundingClientRect();
+                });
+            }
+
+            updatePlayerPosition(clientX, clientY) {
+                if (!this.gameRunning) return;
+
+                this.containerRect = this.gameContainer.getBoundingClientRect();
+                this.playerPos.x = clientX - this.containerRect.left;
+                this.playerPos.y = clientY - this.containerRect.top;
+
+                const containerWidth = this.gameContainer.offsetWidth;
+                const containerHeight = this.gameContainer.offsetHeight;
+                this.playerPos.x = Math.max(0, Math.min(containerWidth, this.playerPos.x));
+                this.playerPos.y = Math.max(0, Math.min(containerHeight, this.playerPos.y));
+
+                this.playerCursor.style.left = this.playerPos.x + 'px';
+                this.playerCursor.style.top = this.playerPos.y + 'px';
+            }
+
+            createObstacles() {
+                this.obstacles.forEach(obstacle => obstacle.element.remove());
+                document.querySelectorAll('.obstacle').forEach(el => el.remove());
+                this.obstacles = [];
+
+                const containerWidth = this.gameContainer.offsetWidth;
+                const containerHeight = this.gameContainer.offsetHeight;
+                const numObstacles = 4;
+
+                for (let i = 0; i < numObstacles; i++) {
+                    const obstacle = document.createElement('div');
+                    obstacle.className = 'obstacle';
+                    const width = 30 + Math.random() * 70;
+                    const height = 30 + Math.random() * 70;
+                    const x = Math.random() * (containerWidth - width);
+                    const y = Math.random() * (containerHeight - height);
+                    obstacle.style.width = width + 'px';
+                    obstacle.style.height = height + 'px';
+                    obstacle.style.left = x + 'px';
+                    obstacle.style.top = y + 'px';
+                    this.gameContainer.appendChild(obstacle);
+                    this.obstacles.push({ element: obstacle, x: x, y: y, width: width, height: height });
+                }
+            }
+
+            startGame() {
+                this.startTime = Date.now();
+                this.gameRunning = true;
+                this.gameOverElement.style.display = 'none';
+
+                this.containerRect = this.gameContainer.getBoundingClientRect();
+                this.playerPos.x = this.containerRect.width / 2;
+                this.playerPos.y = this.containerRect.height / 2;
+                this.playerCursor.style.left = this.playerPos.x + 'px';
+                this.playerCursor.style.top = this.playerPos.y + 'px';
+
+                this.updateTimer();
+                this.createObstacles();
+                this.placeCharacterRandomly();
+
+                this.gameLoop = setInterval(() => this.update(), 16);
+                this.timerLoop = setInterval(() => this.updateTimer(), 100);
+            }
+
+            update() {
+                if (!this.gameRunning) return;
+                this.moveCharacterAwayFromPlayer();
+                this.checkCollisions();
+            }
+
+            moveCharacterAwayFromPlayer() {
+                const dx = this.characterPos.x - this.playerPos.x;
+                const dy = this.characterPos.y - this.playerPos.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance < 150) {
+                    this.character.classList.add('scared');
+                    const moveX = (dx / distance) * this.characterSpeed;
+                    const moveY = (dy / distance) * this.characterSpeed;
+                    let newX = this.characterPos.x + moveX;
+                    let newY = this.characterPos.y + moveY;
+                    const containerWidth = this.gameContainer.offsetWidth;
+                    const containerHeight = this.gameContainer.offsetHeight;
+
+                    if (newX < 0 || newX > containerWidth - 40) {
+                        newX = this.characterPos.x - moveX;
+                    }
+                    if (newY < 0 || newY > containerHeight - 40) {
+                        newY = this.characterPos.y - moveY;
+                    }
+
+                    if (!this.checkObstacleCollision(newX, newY)) {
+                        this.characterPos.x = newX;
+                        this.characterPos.y = newY;
+                    } else {
+                        const randomAngle = Math.random() * Math.PI * 2;
+                        const randomMoveX = Math.cos(randomAngle) * this.characterSpeed;
+                        const randomMoveY = Math.sin(randomAngle) * this.characterSpeed;
+                        newX = this.characterPos.x + randomMoveX;
+                        newY = this.characterPos.y + randomMoveY;
+                        if (newX >= 0 && newX <= containerWidth - 40 &&
+                            newY >= 0 && newY <= containerHeight - 40 &&
+                            !this.checkObstacleCollision(newX, newY)) {
+                            this.characterPos.x = newX;
+                            this.characterPos.y = newY;
+                        }
+                    }
+                } else {
+                    this.character.classList.remove('scared');
+                }
+
+                this.character.style.left = this.characterPos.x + 'px';
+                this.character.style.top = this.characterPos.y + 'px';
+            }
+
+            checkObstacleCollision(x, y) {
+                const charRect = { x: x, y: y, width: 40, height: 40 };
+                return this.obstacles.some(obstacle => {
+                    return charRect.x < obstacle.x + obstacle.width &&
+                           charRect.x + charRect.width > obstacle.x &&
+                           charRect.y < obstacle.y + obstacle.height &&
+                           charRect.y + charRect.height > obstacle.y;
+                });
+            }
+
+            catchCharacter() {
+                if (!this.gameRunning) return;
+                const dx = this.characterPos.x + 20 - this.playerPos.x;
+                const dy = this.characterPos.y + 20 - this.playerPos.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                if (distance < 50) {
+                    const elapsedTime = ((Date.now() - this.startTime) / 1000).toFixed(2);
+                    this.saveRanking(elapsedTime);
+                    this.endGame(true, elapsedTime);
+                    this.character.style.transform = 'scale(1.2)';
+                    setTimeout(() => { this.character.style.transform = 'scale(1)'; }, 200);
+                }
+            }
+
+            saveRanking(time) {
+                let rankings = JSON.parse(localStorage.getItem('rankings')) || [];
+                rankings.push(parseFloat(time));
+                rankings.sort((a, b) => a - b);
+                rankings = rankings.slice(0, 5);
+                localStorage.setItem('rankings', JSON.stringify(rankings));
+            }
+
+            getRankingHTML() {
+                let rankings = JSON.parse(localStorage.getItem('rankings')) || [];
+                if (rankings.length === 0) return "<p>まだ記録がありません</p>";
+                return `
+                    <h3>ローカルランキング</h3>
+                    <ol>
+                        ${rankings.map(t => `<li>${t.toFixed(2)}秒</li>`).join('')}
+                    </ol>
+                `;
+            }
+
+            placeCharacterRandomly() {
+                const containerWidth = this.gameContainer.offsetWidth;
+                const containerHeight = this.gameContainer.offsetHeight;
+                let attempts = 0;
+                let placed = false;
+                while (!placed && attempts < 20) {
+                    const x = Math.random() * (containerWidth - 40);
+                    const y = Math.random() * (containerHeight - 40);
+                    const dx = x - this.playerPos.x;
+                    const dy = y - this.playerPos.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    if (distance > 100 && !this.checkObstacleCollision(x, y)) {
+                        this.characterPos.x = x;
+                        this.characterPos.y = y;
+                        placed = true;
+                    }
+                    attempts++;
+                }
+                if (!placed) {
+                    this.characterPos.x = Math.random() * (containerWidth - 40);
+                    this.characterPos.y = Math.random() * (containerHeight - 40);
+                }
+            }
+
+            updateTimer() {
+                if (!this.gameRunning) return;
+                const elapsed = ((Date.now() - this.startTime) / 1000).toFixed(1);
+                this.timerElement.textContent = '時間: ' + elapsed + '秒';
+            }
+
+            endGame(caught = false, time = 0) {
+                this.gameRunning = false;
+                clearInterval(this.gameLoop);
+                clearInterval(this.timerLoop);
+
+                if (caught) {
+                    this.finalScoreElement.innerHTML = `
+                        <div>おめでとう！キャラクターを捕まえました！</div>
+                        <div>クリアタイム: ${time}秒</div>
+                        ${this.getRankingHTML()}
+                    `;
+                } else {
+                    this.finalScoreElement.innerHTML = `
+                        <div>残念！時間切れです</div>
+                        ${this.getRankingHTML()}
+                    `;
+                }
+
+                this.gameOverElement.style.display = 'block';
+            }
+        }
+
+        let game;
+
+        function startGame() {
+            if (game) {
+                clearInterval(game.gameLoop);
+                clearInterval(game.timerLoop);
+            }
+            game = new Game();
+        }
+
+        window.addEventListener('load', startGame);
+    </script>
+</body>
+</html>
